@@ -18302,25 +18302,30 @@ class DesktopRuntimeWindow(QWidget):
     ) -> bool:
         if self.surface_role != "hud":
             return False
-        save_args = dict(
-            feature_enabled=bool(self._monitoring_hud_feature_enabled),
-            dashboard_visible=(
-                bool(self._monitoring_hud_visible and self.isVisible())
-                if dashboard_visible is None
-                else bool(dashboard_visible)
-            ),
-            event_logger=self._log_event,
-            source=source,
-            monitor_ids=list(getattr(self, "_monitoring_hud_overlay_profile_monitor_ids", []) or []),
-            overlay_profiles=dict(getattr(self, "_monitoring_hud_overlay_profiles", {}) or {}),
-            active_overlay_profile_id=str(
-                getattr(self, "_monitoring_hud_active_overlay_profile_id", "default-overlay-profile")
-                or ""
-            ),
-            overlay_profile_default_deleted_by_user=bool(
-                getattr(self, "_monitoring_hud_overlay_profile_default_deleted_by_user", False)
-            ),
-        )
+        try:
+            save_args = dict(
+                feature_enabled=bool(self._monitoring_hud_feature_enabled),
+                dashboard_visible=(
+                    bool(self._monitoring_hud_visible and self.isVisible())
+                    if dashboard_visible is None
+                    else bool(dashboard_visible)
+                ),
+                event_logger=self._log_event,
+                source=source,
+                monitor_ids=list(getattr(self, "_monitoring_hud_overlay_profile_monitor_ids", []) or []),
+                overlay_profiles=dict(getattr(self, "_monitoring_hud_overlay_profiles", {}) or {}),
+                active_overlay_profile_id=str(
+                    getattr(self, "_monitoring_hud_active_overlay_profile_id", "default-overlay-profile")
+                    or ""
+                ),
+                overlay_profile_default_deleted_by_user=bool(
+                    getattr(self, "_monitoring_hud_overlay_profile_default_deleted_by_user", False)
+                ),
+            )
+        except Exception:
+            if capture_preparation_failure:
+                return False
+            raise
         if capture_preparation_failure:
             persisted = _save_monitoring_hud_state(
                 capture_preparation_failure=True,
