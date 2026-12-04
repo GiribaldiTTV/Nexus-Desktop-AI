@@ -285,6 +285,9 @@ def load_monitoring_hud_state(event_logger=None) -> dict[str, object]:
     return state
 
 
+_MONITORING_HUD_SAVE_PREPARATION_FAILED = object()
+
+
 def save_monitoring_hud_state(
     *,
     feature_enabled: bool,
@@ -296,22 +299,52 @@ def save_monitoring_hud_state(
     active_overlay_profile_id: str = DEFAULT_OVERLAY_PROFILE_ID,
     overlay_profile_default_deleted_by_user: bool = False,
 ) -> bool:
-    path = monitoring_hud_state_path()
-    payload = {
-        "schemaVersion": 1,
-        "featureEnabled": bool(feature_enabled),
-        "dashboardVisible": bool(dashboard_visible),
-        "overlayDeferred": True,
-        "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    }
-    overlay_payload = {
-        "monitorIds": _stable_monitor_ids(monitor_ids or []),
-        "overlayProfiles": overlay_profiles if isinstance(overlay_profiles, dict) else {},
-        "activeOverlayProfileId": active_overlay_profile_id,
-        "overlayProfileDefaultDeletedByUser": bool(overlay_profile_default_deleted_by_user),
-    }
-    payload.update(overlay_payload)
-    payload.update(normalize_monitoring_hud_overlay_profiles(overlay_payload, overlay_payload["monitorIds"]))
+    return bool(_save_monitoring_hud_state(
+        capture_preparation_failure=False,
+        feature_enabled=feature_enabled,
+        dashboard_visible=dashboard_visible,
+        event_logger=event_logger,
+        source=source,
+        monitor_ids=monitor_ids,
+        overlay_profiles=overlay_profiles,
+        active_overlay_profile_id=active_overlay_profile_id,
+        overlay_profile_default_deleted_by_user=overlay_profile_default_deleted_by_user,
+    ))
+
+
+def _save_monitoring_hud_state(
+    *,
+    capture_preparation_failure: bool,
+    feature_enabled: bool,
+    dashboard_visible: bool,
+    event_logger=None,
+    source: str = "runtime",
+    monitor_ids=None,
+    overlay_profiles=None,
+    active_overlay_profile_id: str = DEFAULT_OVERLAY_PROFILE_ID,
+    overlay_profile_default_deleted_by_user: bool = False,
+) -> object:
+    try:
+        path = monitoring_hud_state_path()
+        payload = {
+            "schemaVersion": 1,
+            "featureEnabled": bool(feature_enabled),
+            "dashboardVisible": bool(dashboard_visible),
+            "overlayDeferred": True,
+            "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+        overlay_payload = {
+            "monitorIds": _stable_monitor_ids(monitor_ids or []),
+            "overlayProfiles": overlay_profiles if isinstance(overlay_profiles, dict) else {},
+            "activeOverlayProfileId": active_overlay_profile_id,
+            "overlayProfileDefaultDeletedByUser": bool(overlay_profile_default_deleted_by_user),
+        }
+        payload.update(overlay_payload)
+        payload.update(normalize_monitoring_hud_overlay_profiles(overlay_payload, overlay_payload["monitorIds"]))
+    except Exception:
+        if capture_preparation_failure:
+            return _MONITORING_HUD_SAVE_PREPARATION_FAILED
+        raise
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp_path = path.with_name(f"{path.name}.tmp")

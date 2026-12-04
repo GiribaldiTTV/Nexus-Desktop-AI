@@ -50,7 +50,11 @@ from .monitoring_hud_controls import build_monitoring_hud_controls_visibility_co
 from .monitoring_hud_access import MonitoringHudAccessAdapter
 from .monitoring_hud_placement import build_monitoring_hud_placement_contract
 from .monitoring_hud_status import build_monitoring_hud_status_snapshot
-from .monitoring_hud_state import save_monitoring_hud_state
+from .monitoring_hud_state import (
+    _MONITORING_HUD_SAVE_PREPARATION_FAILED,
+    _save_monitoring_hud_state,
+    save_monitoring_hud_state,
+)
 from .monitoring_hud_telemetry import build_monitoring_hud_telemetry_snapshot
 from .recording_output_contract import recording_export_dir, recording_output_dir, write_recording_output_files
 from .saved_action_authoring import (
@@ -18293,28 +18297,44 @@ class DesktopRuntimeWindow(QWidget):
         self,
         source: str = "runtime",
         dashboard_visible: bool | None = None,
+        *,
+        capture_preparation_failure: bool = False,
     ) -> bool:
         if self.surface_role != "hud":
             return False
-        return bool(save_monitoring_hud_state(
-            feature_enabled=bool(self._monitoring_hud_feature_enabled),
-            dashboard_visible=(
-                bool(self._monitoring_hud_visible and self.isVisible())
-                if dashboard_visible is None
-                else bool(dashboard_visible)
-            ),
-            event_logger=self._log_event,
-            source=source,
-            monitor_ids=list(getattr(self, "_monitoring_hud_overlay_profile_monitor_ids", []) or []),
-            overlay_profiles=dict(getattr(self, "_monitoring_hud_overlay_profiles", {}) or {}),
-            active_overlay_profile_id=str(
-                getattr(self, "_monitoring_hud_active_overlay_profile_id", "default-overlay-profile")
-                or ""
-            ),
-            overlay_profile_default_deleted_by_user=bool(
-                getattr(self, "_monitoring_hud_overlay_profile_default_deleted_by_user", False)
-            ),
-        ))
+        try:
+            save_args = dict(
+                feature_enabled=bool(self._monitoring_hud_feature_enabled),
+                dashboard_visible=(
+                    bool(self._monitoring_hud_visible and self.isVisible())
+                    if dashboard_visible is None
+                    else bool(dashboard_visible)
+                ),
+                event_logger=self._log_event,
+                source=source,
+                monitor_ids=list(getattr(self, "_monitoring_hud_overlay_profile_monitor_ids", []) or []),
+                overlay_profiles=dict(getattr(self, "_monitoring_hud_overlay_profiles", {}) or {}),
+                active_overlay_profile_id=str(
+                    getattr(self, "_monitoring_hud_active_overlay_profile_id", "default-overlay-profile")
+                    or ""
+                ),
+                overlay_profile_default_deleted_by_user=bool(
+                    getattr(self, "_monitoring_hud_overlay_profile_default_deleted_by_user", False)
+                ),
+            )
+        except Exception:
+            if capture_preparation_failure:
+                return False
+            raise
+        if capture_preparation_failure:
+            persisted = _save_monitoring_hud_state(
+                capture_preparation_failure=True,
+                **save_args,
+            )
+            if persisted is _MONITORING_HUD_SAVE_PREPARATION_FAILED:
+                return False
+            return bool(persisted)
+        return bool(save_monitoring_hud_state(**save_args))
 
     def monitoring_hud_feature_state(self) -> dict[str, object]:
         runtime_available = bool(self.surface_role == "hud" and not self._is_shutting_down)
@@ -18371,6 +18391,7 @@ class DesktopRuntimeWindow(QWidget):
         persisted = self._persist_monitoring_hud_feature_state(
             source=source,
             dashboard_visible=False if not enabled else None,
+            capture_preparation_failure=True,
         )
         if not persisted:
             self._monitoring_hud_feature_enabled = previous_enabled
